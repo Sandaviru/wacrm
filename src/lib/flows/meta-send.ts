@@ -310,6 +310,11 @@ interface SendInteractiveButtonsEngineArgs {
   bodyText: string
   buttons: InteractiveButton[]
   headerText?: string
+  mediaHeader?: {
+    kind: 'image' | 'video' | 'document'
+    link: string
+    filename?: string
+  }
   footerText?: string
 }
 
@@ -402,6 +407,7 @@ async function sendInteractiveViaMeta(
         bodyText: input.bodyText,
         buttons: input.buttons,
         headerText: input.headerText,
+        mediaHeader: input.mediaHeader,
         footerText: input.footerText,
       })
       return r.messageId
