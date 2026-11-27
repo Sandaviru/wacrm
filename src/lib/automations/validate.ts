@@ -58,11 +58,19 @@ function walk(steps: StepLike[], prefix: string, issues: ValidationIssue[]): voi
 function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): void {
   const c = step.step_config ?? {}
   switch (step.step_type) {
-    case 'send_message':
-      if (!nonEmpty(c.text)) {
+    case 'send_message': {
+      const hasMediaUrl = c.media && typeof c.media === 'object' && nonEmpty((c.media as Record<string, unknown>).url)
+      if (!nonEmpty(c.text) && !hasMediaUrl) {
         issues.push({ path: `${path}.text`, message: t('messageTextRequired') })
       }
+      if (c.media && typeof c.media === 'object') {
+        const m = c.media as Record<string, unknown>
+        if (!['image', 'video', 'document'].includes(String(m.kind))) {
+          issues.push({ path: `${path}.media.kind`, message: 'Media kind must be image, video, or document' })
+        }
+      }
       break
+    }
     case 'send_buttons':
     case 'send_list': {
       // The whole step_config IS the interactive payload; validate it
