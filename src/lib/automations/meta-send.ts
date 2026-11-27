@@ -3,7 +3,9 @@ import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive'
 import {
   engineSendInteractiveButtons,
   engineSendInteractiveList,
+  engineSendMedia,
 } from '@/lib/flows/meta-send'
+import type { StepMediaAttachment } from '@/types'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
   phoneVariants,
@@ -44,6 +46,7 @@ interface SendTextArgs {
   conversationId: string
   contactId: string
   text: string
+  media?: StepMediaAttachment
 }
 
 interface SendTemplateArgs {
@@ -57,6 +60,18 @@ interface SendTemplateArgs {
 }
 
 export async function engineSendText(args: SendTextArgs): Promise<{ whatsapp_message_id: string }> {
+  if (args.media?.url) {
+    return engineSendMedia({
+      accountId: args.accountId,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      contactId: args.contactId,
+      kind: args.media.kind,
+      link: args.media.url,
+      caption: args.text,
+      filename: args.media.filename,
+    })
+  }
   return sendViaMeta({ ...args, kind: 'text' })
 }
 
@@ -95,6 +110,13 @@ export async function engineSendInteractive(
       ...common,
       bodyText: payload.body,
       headerText: payload.header,
+      mediaHeader: payload.media
+        ? {
+            kind: payload.media.kind,
+            link: payload.media.url,
+            filename: payload.media.filename,
+          }
+        : undefined,
       footerText: payload.footer,
       buttons: payload.buttons,
     })
