@@ -625,4 +625,73 @@ describe("send_buttons / send_list interpolate {{vars.*}} (#553)", () => {
       }),
     );
   });
+
+  it("jumps to another interactive node when user taps an option from a previous list/buttons in the same flow", async () => {
+    // Start with a run parked at LIST_NODE ("pick")
+    h.state.activeRuns = [
+      {
+        id: "run-1",
+        account_id: "acct-1",
+        contact_id: "ct-1",
+        flow_id: "flow-1",
+        current_node_key: "pick",
+        status: "active",
+        reprompt_count: 0,
+        vars: { name: "Bob" },
+      },
+    ];
+    h.state.nodes = nodesEndingIn("pick");
+
+    // Bob taps "yes", which is on BUTTONS_NODE ("choose"), NOT on LIST_NODE ("pick")
+    const result = await dispatch({
+      kind: "interactive_reply",
+      reply_id: "yes",
+      reply_title: "Yes, Bob",
+      meta_message_id: "m-cross-tap",
+    });
+
+    expect(result).toMatchObject({ consumed: true, outcome: "completed" });
+    expect(h.state.events).toContainEqual(
+      expect.objectContaining({
+        event_type: "node_entered",
+        node_key: "done",
+      }),
+    );
+  });
+
+  it("cancels active run and does not consume when user taps an interactive reply from an external menu/automation", async () => {
+    h.state.activeRuns = [
+      {
+        id: "run-1",
+        account_id: "acct-1",
+        contact_id: "ct-1",
+        flow_id: "flow-1",
+        current_node_key: "choose",
+        status: "active",
+        reprompt_count: 0,
+        vars: {},
+      },
+    ];
+    h.state.nodes = nodesEndingIn("choose");
+
+    // Tap on an option from a completely different automation/list (e.g. "COB Strip")
+    const result = await dispatch({
+      kind: "interactive_reply",
+      reply_id: "cob_strip_option",
+      reply_title: "COB Strip",
+      meta_message_id: "m-external-cob",
+    });
+
+    // Run was cancelled, consumed: false so external automations / new flows can fire
+    expect(result).toMatchObject({ consumed: false, outcome: "no_match" });
+    expect(h.state.updates).toContainEqual(
+      expect.objectContaining({
+        table: "flow_runs",
+        row: expect.objectContaining({
+          status: "cancelled",
+          end_reason: "superseded_by_interactive_reply",
+        }),
+      }),
+    );
+  });
 });

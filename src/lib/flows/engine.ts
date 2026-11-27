@@ -1029,16 +1029,23 @@ export async function dispatchInboundToFlows(
         now,
       });
       if (!closure) {
-        return handleReplyForActiveRun(
+        const replyResult = await handleReplyForActiveRun(
           db,
           activeRun,
           runFlow!,
           input.message,
           nodes,
         );
+        if (replyResult.consumed) {
+          return replyResult;
+        }
+        // Active run did not consume the message (e.g. external interactive tap or fallback ignore).
+        // Clear ownedRunId and proceed to findEntryFlow to see if a flow matches this inbound.
+        ownedRunId = null;
+      } else {
+        await closeActiveRun(db, activeRun, closure, now);
+        ownedRunId = null;
       }
-      await closeActiveRun(db, activeRun, closure, now);
-      ownedRunId = null;
     }
 
     // No active run → look for a flow whose entry trigger matches.
@@ -1131,6 +1138,42 @@ async function handleReplyForActiveRun(
       flow_run_id: run.id,
       outcome: outcome.outcome,
     };
+  }
+
+  // If the reply is an interactive button/list tap that didn't match the CURRENT node,
+  // check if it matches another interactive node in the same flow (e.g. user scrolled up
+  // to a previous menu/list).
+  if (message.kind === "interactive_reply" && message.reply_id) {
+    let crossNodeMatch: string | null = null;
+    for (const [nodeKey, otherNode] of nodes.entries()) {
+      if (nodeKey === run.current_node_key) continue;
+      const target = matchReplyId(otherNode, message.reply_id);
+      if (target) {
+        crossNodeMatch = target;
+        break;
+      }
+    }
+
+    if (crossNodeMatch) {
+      if (!(await claimReplyTransition(db, run, crossNodeMatch))) {
+        return lostReplyRace(db, run, currentNode.node_key);
+      }
+      const outcome = await advanceFromNodeKey(db, run, crossNodeMatch, nodes);
+      return {
+        consumed: true,
+        flow_run_id: run.id,
+        outcome: outcome.outcome,
+      };
+    }
+
+    // The interactive reply belongs to an external menu / automation / another flow entirely.
+    // Cancel the current active run so it doesn't block the new selection or reprompt infinitely.
+    await endRun(db, run.id, "cancelled", "superseded_by_interactive_reply");
+    await logEvent(db, run.id, "completed", currentNode.node_key, {
+      reason: "superseded_by_interactive_reply",
+      reply_id: message.reply_id,
+    });
+    return { consumed: false, flow_run_id: run.id, outcome: "no_match" };
   }
 
   // No match → fallback. Apply the policy.
