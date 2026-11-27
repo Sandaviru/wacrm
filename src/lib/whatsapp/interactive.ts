@@ -34,8 +34,14 @@ export interface InteractiveButtonsPayload {
   kind: 'buttons'
   /** Body text shown above the buttons (≤ 1024 chars). */
   body: string
-  /** Optional plain-text header (≤ 60 chars). */
+  /** Optional plain-text header (≤ 60 chars). Ignored if media is attached. */
   header?: string
+  /** Optional media header (image, video, or document). */
+  media?: {
+    kind: 'image' | 'video' | 'document'
+    url: string
+    filename?: string
+  }
   /** Optional grey footer line (≤ 60 chars). */
   footer?: string
   /** 1–3 buttons. */
@@ -127,6 +133,16 @@ export function validateInteractivePayload(
   }
   const hf = validateHeaderFooter(p.header, p.footer)
   if (!hf.ok) return hf
+
+  if (p.kind === 'buttons' && (p as InteractiveButtonsPayload).media) {
+    const m = (p as InteractiveButtonsPayload).media!
+    if (!m.kind || !['image', 'video', 'document'].includes(m.kind)) {
+      return fail('Media type must be image, video, or document.')
+    }
+    if (!m.url || typeof m.url !== 'string' || !m.url.startsWith('http')) {
+      return fail('Media URL must be a valid http or https URL.')
+    }
+  }
 
   if (p.kind === 'buttons') {
     const buttons = (p as InteractiveButtonsPayload).buttons

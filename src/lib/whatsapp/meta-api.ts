@@ -952,8 +952,14 @@ export interface SendInteractiveButtonsArgs {
   to: string
   /** The body text — what the customer reads above the buttons. */
   bodyText: string
-  /** Optional plain-text header (≤ 60 chars). */
+  /** Optional plain-text header (≤ 60 chars). Ignored if mediaHeader is provided. */
   headerText?: string
+  /** Optional media header (image, video, document). Takes precedence over headerText. */
+  mediaHeader?: {
+    kind: 'image' | 'video' | 'document'
+    link: string
+    filename?: string
+  }
   /** Optional grey footer line under the buttons (≤ 60 chars). */
   footerText?: string
   /** 1–3 buttons. Validated against Meta's limits before sending. */
@@ -1012,7 +1018,17 @@ export async function sendInteractiveButtons(
       })),
     },
   }
-  if (headerText) interactive.header = { type: 'text', text: headerText }
+  if (args.mediaHeader) {
+    interactive.header = {
+      type: args.mediaHeader.kind,
+      [args.mediaHeader.kind]: {
+        link: args.mediaHeader.link,
+        ...(args.mediaHeader.filename ? { filename: args.mediaHeader.filename } : {}),
+      },
+    }
+  } else if (headerText) {
+    interactive.header = { type: 'text', text: headerText }
+  }
   if (footerText) interactive.footer = { text: footerText }
 
   const body: Record<string, unknown> = {
