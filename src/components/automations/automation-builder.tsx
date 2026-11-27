@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
@@ -33,7 +34,10 @@ import {
   ArrowUp,
   MousePointerClick,
   List,
+  Upload,
 } from "lucide-react"
+
+import { uploadAccountMedia, MEDIA_MAX_BYTES } from "@/lib/storage/upload-media"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -1387,6 +1391,167 @@ function ConditionEditor({
 }
 
 
+const FLOW_MEDIA_BUCKET = "flow-media"
+
+interface StepMedia {
+  kind: "image" | "video" | "document"
+  url: string
+  filename?: string
+}
+
+function MediaAttachmentControl({
+  media,
+  onChange,
+  label = "Attach Media File",
+}: {
+  media?: StepMedia
+  onChange: (m?: StepMedia) => void
+  label?: string
+}) {
+  const [enabled, setEnabled] = useState(Boolean(media?.url))
+  const [uploading, setUploading] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (media?.url) {
+      setEnabled(true)
+    }
+  }, [media?.url])
+
+  const kind = media?.kind || "image"
+
+  const handleToggle = (checked: boolean) => {
+    setEnabled(checked)
+    if (!checked) {
+      onChange(undefined)
+    } else if (!media?.url) {
+      onChange({ kind: "image", url: "" })
+    }
+  }
+
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (file.size > MEDIA_MAX_BYTES) {
+      toast.error(`File is too large (max ${(MEDIA_MAX_BYTES / 1024 / 1024).toFixed(0)}MB)`)
+      return
+    }
+    setUploading(true)
+    try {
+      const { publicUrl } = await uploadAccountMedia(FLOW_MEDIA_BUCKET, file)
+      onChange({
+        kind,
+        url: publicUrl,
+        filename: file.name,
+      })
+      toast.success("File uploaded")
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Upload failed"
+      toast.error(msg)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-md border border-border/60 bg-muted/30 p-2.5">
+      <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => handleToggle(e.target.checked)}
+          className="h-3.5 w-3.5 accent-primary rounded"
+        />
+        <span>{label}</span>
+      </label>
+
+      {enabled && (
+        <div className="space-y-2 pt-2 border-t border-border/40">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-muted-foreground">Type:</span>
+            <select
+              value={kind}
+              onChange={(e) =>
+                onChange({
+                  kind: e.target.value as "image" | "video" | "document",
+                  url: media?.url || "",
+                  filename: media?.filename,
+                })
+              }
+              className="rounded border border-border bg-muted px-2 py-1 text-xs text-foreground focus:outline-none"
+            >
+              <option value="image">Image</option>
+              <option value="video">Video</option>
+              <option value="document">Document</option>
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={
+                kind === "image"
+                  ? "image/png,image/jpeg,image/webp"
+                  : kind === "video"
+                  ? "video/mp4,video/3gpp"
+                  : "application/pdf,application/msword,text/plain"
+              }
+              onChange={handleFile}
+              className="hidden"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="h-7 text-xs flex items-center gap-1.5"
+            >
+              {uploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              {uploading ? "Uploading..." : "Upload File"}
+            </Button>
+            {media?.url ? (
+              <span className="truncate text-xs text-primary max-w-[180px]" title={media.filename || media.url}>
+                {media.filename || media.url.split("/").pop()}
+              </span>
+            ) : null}
+            {media?.url ? (
+              <button
+                type="button"
+                onClick={() => onChange({ kind, url: "", filename: "" })}
+                className="text-muted-foreground hover:text-destructive text-xs"
+                title="Clear"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          <div>
+            <Input
+              value={media?.url || ""}
+              onChange={(e) =>
+                onChange({
+                  kind,
+                  url: e.target.value,
+                  filename: media?.filename,
+                })
+              }
+              placeholder="Or paste media URL (https://...)"
+              className="h-7 text-xs bg-muted"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function StepEditor({
   step,
   onChange,
@@ -1402,22 +1567,24 @@ function StepEditor({
   switch (step.step_type) {
     case "send_message":
       return (
-        <FieldBlock label={t("config.messageText")}>
-          <Textarea
-            value={(cfg.text as string) ?? ""}
-            onChange={(e) => set({ text: e.target.value })}
-            placeholder={t("config.placeholderMessageText")}
-            className="min-h-24 bg-muted text-foreground"
+        <div className="space-y-3">
+          <FieldBlock label={t("config.messageText")}>
+            <Textarea
+              value={(cfg.text as string) ?? ""}
+              onChange={(e) => set({ text: e.target.value })}
+              placeholder={t("config.placeholderMessageText")}
+              className="min-h-24 bg-muted text-foreground"
+            />
+          </FieldBlock>
+          <MediaAttachmentControl
+            media={cfg.media as StepMedia | undefined}
+            onChange={(m) => set({ media: m })}
+            label="Attach Media File (Image / Video / Document)"
           />
-        </FieldBlock>
+        </div>
       )
     case "send_buttons":
     case "send_list":
-      // The whole step_config IS the interactive payload; the shared
-      // builder edits it in place (and enforces Meta's limits + preview).
-      // `wait_for_reply` rides on the step_config beside the payload. The
-      // composer rebuilds the payload from scratch when switching between
-      // buttons and list, so re-attach it on every change.
       return (
         <>
           <InteractiveBuilder
@@ -1428,10 +1595,18 @@ function StepEditor({
                 step_config: {
                   ...toStepConfig(payload),
                   ...(cfg.wait_for_reply ? { wait_for_reply: true } : {}),
+                  ...(cfg.media ? { media: cfg.media } : {}),
                 },
               })
             }
           />
+          {step.step_type === "send_buttons" && (
+            <MediaAttachmentControl
+              media={cfg.media as StepMedia | undefined}
+              onChange={(m) => set({ media: m })}
+              label="Attach Media Header (Image / Video / Document)"
+            />
+          )}
           <label className="flex items-start gap-2 text-xs text-foreground">
             <input
               type="checkbox"
@@ -1615,8 +1790,14 @@ function previewFor(
   t: ReturnType<typeof useTranslations>,
 ): string {
   switch (step.step_type) {
-    case "send_message":
-      return (step.step_config.text as string) || t("preview.noText")
+    case "send_message": {
+      const media = step.step_config.media as { kind?: string; filename?: string; url?: string } | undefined
+      const text = (step.step_config.text as string) || ""
+      if (media?.url) {
+        return `[${media.kind || "media"}] ${text || media.filename || "file"}`
+      }
+      return text || t("preview.noText")
+    }
     case "send_buttons":
     case "send_list": {
       const preview =
